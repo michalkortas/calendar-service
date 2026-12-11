@@ -91,3 +91,40 @@ it('checks night shift hours', function() {
         ]))->toBeTrue();
 
 });
+
+it('includes a holiday on the first day regardless of the time and timezone', function (string $time, string $zone) {
+    $date = new DateTime('2027-05-15 '.$time, new DateTimeZone($zone));
+    $original = clone $date;
+
+    expect(WorkCalendarService::getNominalWorkHours($date))->toBe(144)
+        ->and(WorkCalendarService::getNominalWorkDays($date))->toBe(18)
+        ->and($date)->toEqual($original);
+})->with([
+    ['00:00:00', 'UTC'],
+    ['12:00:00', 'Europe/Warsaw'],
+    ['23:59:59', 'UTC'],
+    ['00:00:00', 'America/New_York'],
+]);
+
+it('counts nominal days in the inclusive date range', function (string $start, string $end, int $days) {
+    $from = new DateTime($start);
+    $to = new DateTime($end);
+    $originalFrom = clone $from;
+    $originalTo = clone $to;
+
+    expect(WorkCalendarService::getNominalWorkDaysForRange($from, $to))->toBe($days)
+        ->and($from)->toEqual($originalFrom)
+        ->and($to)->toEqual($originalTo);
+})->with([
+    'end of month before a working day' => ['2026-11-01', '2026-11-30 23:59:59', 20],
+    'Christmas on Saturday' => ['2026-12-01', '2026-12-31', 20],
+    'holiday inside employment' => ['2026-12-21', '2026-12-31', 6],
+    'holiday before employment' => ['2026-12-27', '2026-12-31', 4],
+    'holiday on first day' => ['2026-12-26 12:00', '2026-12-31', 3],
+    'holiday on last day' => ['2026-12-21', '2026-12-26', 2],
+    'holiday only' => ['2026-12-26', '2026-12-26', 0],
+    'Sunday holiday' => ['2027-12-01', '2027-12-31', 21],
+    'two calendar years' => ['2026-12-28', '2027-01-08', 8],
+    'one working day' => ['2026-12-21 17:00', '2026-12-21 08:00', 1],
+    'empty range' => ['2026-12-29', '2026-12-28', 0],
+]);

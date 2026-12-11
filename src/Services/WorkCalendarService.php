@@ -8,54 +8,44 @@ class WorkCalendarService
 {
     const WORK_DAYS_IN_WEEK = 5;
 
-    public static function getNominalWorkDays(DateTime $dateTime) {
-        $monthInstance = CalendarService::getMonthInstance($dateTime);
-
-        $weeks = $monthInstance['fullWeeksCounter'];
-        $days = $weeks * self::WORK_DAYS_IN_WEEK;
-
-        $allDaysOnEnd = $monthInstance['emptyEnd'];
-        $allDaysOnStart = $monthInstance['emptyBegin'];
-
-        $workDaysOnEnd = 0;
-        $workDaysOnStart = 0;
-
-        if($allDaysOnEnd > 0) {
-            $workDaysOnEnd = self::WORK_DAYS_IN_WEEK - $monthInstance['emptyWorkDaysEnd'];
-        }
-
-        if($allDaysOnStart > 0) {
-            $workDaysOnStart = self::WORK_DAYS_IN_WEEK - $monthInstance['emptyWorkDaysBegin'];;
-        }
-
-        $notSundayHolidayDays = count(self::getNotSundayHolidays($dateTime));
-
-        return $days + $workDaysOnEnd + $workDaysOnStart - $notSundayHolidayDays;
-
-    }
-
-    public static function getNominalWorkHours(DateTime $dateTime, int $dailyHours = 8) {
-        return self::getNominalWorkDays($dateTime) * $dailyHours;
-    }
-
-    private static function getNotSundayHolidays(DateTime $dateTime)
+    public static function getNominalWorkDays(DateTime $dateTime)
     {
-        $holidays = HolidayService::getHoliday($dateTime, true);
-        $notSundayHolidays = [];
+        return self::getNominalWorkDaysForRange(
+            (clone $dateTime)->modify('first day of this month'),
+            (clone $dateTime)->modify('last day of this month')
+        );
+    }
 
-        $year = (clone $dateTime)->format('Y');
-        $begin = (clone $dateTime)->modify('first day of this month');
-        $end = (clone $dateTime)->modify('last day of this month');
-
-        foreach($holidays ?? [] as $holidayDate => $name) {
-            $date = new \DateTime($year . '-' . $holidayDate);
-
-            if((clone $date)->format('N') != 7 && ($date >= $begin && $date <= $end)) {
-                $notSundayHolidays[(clone $date)->format('Y-m-d')] = $name;
-            }
+    /**
+     * Both local calendar dates are inclusive. An empty range has no nominal days.
+     */
+    public static function getNominalWorkDaysForRange(DateTime $from, DateTime $to): int
+    {
+        // Preserve the supplied calendar dates, independent of clock time and DST.
+        $utc = new \DateTimeZone('UTC');
+        $start = new DateTime($from->format('Y-m-d'), $utc);
+        $end = new DateTime($to->format('Y-m-d'), $utc);
+        if ($start > $end) {
+            return 0;
         }
 
-        return $notSundayHolidays;
+        $days = HolidayService::countWorkingDays($start, $end);
+
+        // Weekday holidays were already excluded. Saturday holidays also reduce the nominal total.
+        $saturday = HolidayService::isSaturday($start) ? $start : $start->modify('next saturday');
+        while ($saturday <= $end) {
+            if (HolidayService::isHoliday($saturday)) {
+                $days--;
+            }
+            $saturday->modify('+1 week');
+        }
+
+        return max(0, $days);
+    }
+
+    public static function getNominalWorkHours(DateTime $dateTime, int $dailyHours = 8)
+    {
+        return self::getNominalWorkDays($dateTime) * $dailyHours;
     }
 
     /**
